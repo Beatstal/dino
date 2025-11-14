@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Dino Runner – Clone</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: #f5f5f5;
+      color: #111;
+    }
+
+    .wrapper {
+      padding: 24px 16px;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 18px;
+      border: 1px solid #d4d4d4;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.08);
+      padding: 18px 16px 16px;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 10px;
+    }
+
+    .title {
+      font-weight: 700;
+      font-size: 22px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: #222;
+    }
+
+    .subtitle {
+      margin-top: 2px;
+      font-size: 12px;
+      color: #666;
+    }
+
+    .game-frame {
+      margin-top: 12px;
+      border-radius: 14px;
+      border: 1px solid #d4d4d4;
+      overflow: hidden;
+      background: #fafafa;
+      padding: 6px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 620px;
+      margin: 0 auto;
+      border-radius: 10px;
+      background: #fdfdfd;
+      image-rendering: pixelated;
+    }
+
+    .hint {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #777;
+      text-align: center;
+    }
+
+    @media (max-width: 600px) {
+      .card {
+        padding: 14px 10px 10px;
+      }
+      .title {
+        font-size: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <header class="header">
+        <h1 class="title">Dino Runner</h1>
+        <p class="subtitle">กด Space / ↑ หรือแตะจอ เพื่อกระโดดข้ามเสาแบบเกมไดโนของ Google</p>
+      </header>
+
+      <div class="game-frame">
+        <canvas id="gameCanvas" width="600" height="200"></canvas>
+      </div>
+      <p class="hint">
+        Tip: ยิ่งวิ่งนาน ความเร็วจะยิ่งเพิ่ม และคะแนนก็จะวิ่งไวขึ้นตามครับ
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    // Dino
+    const groundY = H - 40;
+    const dino = {
+      x: 40,
+      y: groundY - 32,
+      width: 28,
+      height: 32,
+      vy: 0,
+      gravity: 1400,
+      jumpForce: -520,
+      isOnGround: true
+    };
+
+    // Obstacles
+    let obstacles = [];
+    let lastSpawnTime = 0;
+    let spawnInterval = 1200; // ms
+    const minSpawnInterval = 650;
+
+    // Game state
+    let gameState = "ready"; // ready | playing | dead
+    let score = 0;
+    let highScore = 0;
+    let speed = 300;
+    const maxSpeed = 650;
+    let lastTime = 0;
+
+    // Load high score
+    function loadHighScore() {
+      const s = localStorage.getItem("dinoRunnerHighScore");
+      const n = s ? parseInt(s, 10) : 0;
+      highScore = isNaN(n) ? 0 : n;
+    }
+
+    function saveHighScore() {
+      localStorage.setItem("dinoRunnerHighScore", String(highScore));
+    }
+
+    loadHighScore();
+
+    function resetGame() {
+      dino.y = groundY - dino.height;
+      dino.vy = 0;
+      dino.isOnGround = true;
+      obstacles = [];
+      score = 0;
+      speed = 300;
+      spawnInterval = 1200;
+      lastSpawnTime = performance.now();
+      gameState = "playing";
+    }
+
+    function spawnObstacle() {
+      // สุ่มขนาดเล็ก/กลาง/ใหญ่
+      const type = Math.random();
+      let width = 14;
+      let height = 30;
+      if (type > 0.66) {
+        width = 26;
+        height = 40;
+      } else if (type > 0.33) {
+        width = 20;
+        height = 34;
+      }
+      obstacles.push({
+        x: W + 10,
+        y: groundY - height + 2,
+        width,
+        height
+      });
+    }
+
+    function update(delta) {
+      const dt = delta / 1000;
+
+      if (gameState === "playing") {
+        // ดิโนตกลงพื้น
+        dino.vy += dino.gravity * dt;
+        dino.y += dino.vy * dt;
+        if (dino.y >= groundY - dino.height) {
+          dino.y = groundY - dino.height;
+          dino.vy = 0;
+          dino.isOnGround = true;
+        }
+
+        // อัปเดตสิ่งกีดขวาง
+        obstacles.forEach(o => {
+          o.x -= speed * dt;
+        });
+        obstacles = obstacles.filter(o => o.x + o.width > -10);
+
+        // spawn ใหม่
+        const now = performance.now();
+        if (now - lastSpawnTime > spawnInterval) {
+          spawnObstacle();
+          lastSpawnTime = now;
+          // ลดช่วงห่างลงเรื่อย ๆ แต่อย่าให้ถี่เกิน
+          if (spawnInterval > minSpawnInterval) {
+            spawnInterval -= 25;
+          }
+        }
+
+        // เพิ่มความเร็วทีละนิด
+        if (speed < maxSpeed) {
+          speed += 30 * dt;
+        }
+
+        // คะแนน
+        score += 120 * dt;
+        if (score > highScore) {
+          highScore = Math.floor(score);
+          saveHighScore();
+        }
+
+        // ชนกันไหม
+        for (const o of obstacles) {
+          if (isColliding(dino, o)) {
+            gameOver();
+            break;
+          }
+        }
+      }
+    }
+
+    function isColliding(a, b) {
+      return !(
+        a.x + a.width - 4 < b.x ||
+        a.x + 4 > b.x + b.width ||
+        a.y + a.height < b.y + 4 ||
+        a.y + 4 > b.y + b.height
+      );
+    }
+
+    function gameOver() {
+      gameState = "dead";
+      if (score > highScore) {
+        highScore = Math.floor(score);
+        saveHighScore();
+      }
+    }
+
+    function drawGround() {
+      ctx.strokeStyle = "#666";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY + 0.5);
+      ctx.lineTo(W, groundY + 0.5);
+      ctx.stroke();
+
+      // จุดดินเล็ก ๆ
+      ctx.fillStyle = "#999";
+      for (let i = 0; i < 40; i++) {
+        const x = (i * 20 + (score * 0.3)) % (W + 40) - 20;
+        const y = groundY + 4 + (i % 2) * 3;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+
+    function drawDino() {
+      ctx.save();
+      ctx.translate(dino.x, dino.y);
+
+      ctx.fillStyle = "#333";
+      ctx.fillRect(0, 6, dino.width - 4, dino.height - 6);     // body
+      ctx.fillRect(dino.width - 10, 0, 10, 12);                // head
+      ctx.fillRect(-4, dino.height - 10, 10, 10);              // leg 1
+      ctx.fillRect(6, dino.height - 10, 10, 10);               // leg 2
+
+      // eye
+      ctx.fillStyle = "#f5f5f5";
+      ctx.fillRect(dino.width - 4, 2, 3, 3);
+
+      ctx.restore();
+    }
+
+    function drawObstacles() {
+      ctx.fillStyle = "#444";
+      for (const o of obstacles) {
+        // แบบเสาแคคตัสหยาบ ๆ
+        ctx.fillRect(o.x + o.width / 3, o.y, o.width / 3, o.height);
+        ctx.fillRect(o.x, o.y + o.height / 4, o.width / 3, o.height / 2);
+        ctx.fillRect(o.x + (o.width * 2) / 3, o.y + o.height / 3, o.width / 3, o.height / 2);
+      }
+    }
+
+    function drawScore() {
+      ctx.fillStyle = "#555";
+      ctx.font = "12px monospace";
+      const s = String(Math.floor(score)).padStart(5, "0");
+      const hi = String(highScore).padStart(5, "0");
+      ctx.fillText("HI " + hi + "  " + s, W - 150, 20);
+    }
+
+    function drawMessage() {
+      ctx.fillStyle = "#777";
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+
+      if (gameState === "ready") {
+        ctx.fillText("กด Space / ↑ หรือแตะจอ เพื่อเริ่มเกม", W / 2, H / 2);
+      } else if (gameState === "dead") {
+        ctx.fillText("GAME OVER – กด Space / แตะจอ เพื่อเล่นใหม่", W / 2, H / 2);
+      }
+
+      ctx.textAlign = "left";
+    }
+
+    function render() {
+      ctx.fillStyle = "#fdfdfd";
+      ctx.fillRect(0, 0, W, H);
+
+      drawGround();
+      drawObstacles();
+      drawDino();
+      drawScore();
+      drawMessage();
+    }
+
+    function loop(timestamp) {
+      if (!lastTime) lastTime = timestamp;
+      const delta = timestamp - lastTime;
+      lastTime = timestamp;
+
+      update(delta);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    // Controls
+    function handleJumpOrStart() {
+      if (gameState === "ready") {
+        resetGame();
+      } else if (gameState === "dead") {
+        resetGame();
+      } else if (gameState === "playing") {
+        if (dino.isOnGround) {
+          dino.vy = dino.jumpForce;
+          dino.isOnGround = false;
+        }
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        handleJumpOrStart();
+      }
+    });
+
+    // แตะ / คลิก canvas เพื่อเล่น
+    ["mousedown","touchstart"].forEach(ev => {
+      canvas.addEventListener(ev, (e) => {
+        e.preventDefault();
+        handleJumpOrStart();
+      });
+    });
+
+    // Start loop
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
